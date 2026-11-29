@@ -1,13 +1,15 @@
-/* Null Mail — a small private mailbox that lives in this browser.
-   There is no server and no email delivery here. The mailbox is saved with
-   AES-GCM using a key derived from the user's passcode. */
+/* Null Mail — a free private inbox that lives in this browser.
+   Real mail arrives through the free Mail.tm API. The mailbox login and the
+   downloaded messages are saved with AES-GCM, keyed from the user's passcode.
+   There is no server of our own and no ad code. */
 (function () {
   'use strict';
 
   var VAULT_KEY = 'nullmail.vault.v1';
-  var DOMAIN = 'null.com';
+  var MAIL_API = 'https://sczkzwfcpmngwglbydmu.supabase.co/functions/v1/null-mail-relay';
   var MAX_ACCOUNTS = 5;
   var KEY_ITERATIONS = 180000;
+  var POLL_MS = 60000;
   var enc = new TextEncoder();
   var dec = new TextDecoder();
 
@@ -24,7 +26,13 @@
     search: '',
     shownImages: new Set(),
     saveChain: Promise.resolve(),
-    busy: false
+    busy: false,
+    domains: null,
+    domain: '',
+    polling: false,
+    lastPollAt: 0,
+    pollTimer: 0,
+    statusTimer: 0
   };
 
   var toastTimer = 0;
@@ -87,6 +95,10 @@
     return date.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
 
+  function delay(ms) {
+    return new Promise(function (resolve) { window.setTimeout(resolve, ms); });
+  }
+
   function showToast(message) {
     var toast = $('#toast');
     if (!toast) return;
@@ -105,7 +117,14 @@
     if (!button) return;
     button.disabled = busy;
     var span = button.querySelector('span');
-    if (span) span.textContent = busy ? (busyText || 'Working…') : (normalText || span.textContent);
+    if (span) {
+      if (busy) {
+        if (!span.getAttribute('data-normal')) span.setAttribute('data-normal', span.textContent);
+        span.textContent = busyText || 'Working…';
+      } else {
+        span.textContent = normalText || span.getAttribute('data-normal') || span.textContent;
+      }
+    }
   }
 
   function cleanLocal(value) {
@@ -127,6 +146,7 @@
 
   function safeImageSrc(value) {
     var src = String(value || '');
+    if (/^https:\/\/[^\s"'<>]+$/i.test(src)) return src;
     if (/^assets\/[a-z0-9._/-]+$/i.test(src)) return src;
     if (/^data:image\//i.test(src)) return src;
     return '';
@@ -209,65 +229,283 @@
     try { await state.saveChain; } catch (error) { /* already surfaced */ }
   }
 
-  /* --------------------------------------------------------------- mailbox data */
-  function makeMessage(options) {
-    var data = options || {};
-    return {
-      id: uid(),
-      folder: data.folder || 'inbox',
-      fromName: data.fromName || 'Null Mail',
-      fromAddress: data.fromAddress || ('hello@' + DOMAIN),
-      to: data.to || '',
-      subject: data.subject || '(no subject)',
-      text: data.text || '',
-      image: data.image || null,
-      read: !!data.read,
-      starred: false,
-      date: data.date || new Date().toISOString()
-    };
+  /* --------------------------------------------------------------- real mail */
+  function setDomain(domain) {
+    state.domain = domain || '';
+    ['#create-domain', '#new-domain'].forEach(function (selector) {
+      var el = $(selector);
+      if (el) el.textContent = domain ? '@' + domain : '@free mail';
+    });
+    var note = $('#domain-note');
+    if (note) {
+      note.textContent = domain
+        ? 'Your address will end in @' + domain + ', the free mail partner\'s domain. It is not @null.com, and sending is not part of the free plan.'
+        : 'Free inboxes use the mail partner\'s domain, not null.com. Sending is not part of the free plan.';
+    }
+    $$('[data-demo-address]').forEach(function (el) {
+      el.textContent = el.getAttribute('data-demo-address') + '@' + (domain || 'null.mail');
+    });
   }
 
-  function makeAccount(localPart) {
-    var address = localPart + '@' + DOMAIN;
-    var now = Date.now();
-    var welcome = makeMessage({
-      folder: 'inbox',
-      fromName: 'Null Mail',
-      fromAddress: 'hello@' + DOMAIN,
-      to: address,
-      subject: 'Your private inbox is ready',
-      text: 'Welcome to Null Mail.\n\nThis address is yours. Your passcode locks the mailbox on this device, and nothing here is used for ads or tracking.\n\nA few things to know:\n\n• Images stay hidden until you choose to show them, so a sender cannot tell when you opened a message.\n• You can keep up to five addresses open at once.\n• This is a local demo mailbox. Mail stays in this browser.\n\nTake your time. It is quiet here.',
-      date: new Date(now - 1000 * 60 * 5).toISOString()
+  async function ensureDomains() {
+    if (state.domains && state.domains.length) return state.domains;
+    var res = await fetch(MAIL_API + '/domains', { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error('domains');
+    var data = await res.json();
+    var raw = Array.isArray(data) ? data : (data['hydra:member'] || []);
+    var list = raw.filter(function (item) {
+      return item && item.domain && item.isActive !== false && !item.isPrivate;
+    }).map(function (item) { return { id: item.id, domain: item.domain }; });
+    if (!list.length) throw new Error('domains');
+    state.domains = list;
+    setDomain(list[0].domain);
+    return list;
+  }
+
+  function makePassword() {
+    var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    var bytes = randomBytes(24);
+    var out = '';
+    for (var i = 0; i < bytes.length; i++) out += alphabet.charAt(bytes[i] % alphabet.length);
+    return out;
+  }
+
+  async function loginRaw(address, password) {
+    var res = await fetch(MAIL_API + '/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ address: address, password: password })
     });
-    var photo = makeMessage({
-      folder: 'inbox',
-      fromName: 'Field Notes',
-      fromAddress: 'notes@' + DOMAIN,
-      to: address,
-      subject: 'A quieter morning',
-      text: 'Some mail is better without the noise.\n\nThis little note came with a photo. Null Mail keeps pictures behind a shield until you ask for them, because an image can quietly tell a sender that you opened their message.\n\nWhen you are ready, show the image below. Nothing is requested until you do.',
-      image: { src: 'assets/demo-photo.svg', alt: 'A quiet mountain lake at sunrise with pine trees' },
-      date: new Date(now - 1000 * 60 * 41).toISOString()
+    if (!res.ok) throw new Error('login');
+    var data = await res.json();
+    if (!data || !data.token) throw new Error('login');
+    return data.token;
+  }
+
+  async function createRealAccount(local) {
+    var domains = await ensureDomains();
+    var domain = domains[0].domain;
+    var address = local + '@' + domain;
+    var password = makePassword();
+    var res = await fetch(MAIL_API + '/accounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ address: address, password: password })
     });
-    var sent = makeMessage({
-      folder: 'sent',
-      fromName: 'Me',
-      fromAddress: address,
-      to: 'friend@example.com',
-      subject: 'Hello from Null Mail',
-      text: 'Just trying out my new private address.\n\nMore soon.',
-      read: true,
-      date: new Date(now - 1000 * 60 * 60 * 20).toISOString()
-    });
+    if (res.status === 422) {
+      var taken = new Error('taken');
+      taken.code = 'taken';
+      throw taken;
+    }
+    if (res.status === 429) {
+      var slow = new Error('slow');
+      slow.code = 'slow';
+      throw slow;
+    }
+    if (!res.ok) throw new Error('create');
+    var token = await loginRaw(address, password);
     return {
       id: uid(),
-      localPart: localPart,
+      localPart: local,
       address: address,
       createdAt: new Date().toISOString(),
-      messages: [welcome, photo, sent]
+      api: { password: password, token: token, tokenAt: Date.now(), domain: domain },
+      messages: []
     };
   }
 
+  async function mailRequest(account, path, options) {
+    var opts = options || {};
+    var headers = { Accept: 'application/json' };
+    if (opts.headers) {
+      Object.keys(opts.headers).forEach(function (key) { headers[key] = opts.headers[key]; });
+    }
+    if (account.api && account.api.token) headers.Authorization = 'Bearer ' + account.api.token;
+    var res = await fetch(MAIL_API + path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body
+    });
+    if (res.status === 401 && !opts.retried && account.api && account.api.password) {
+      var token = await loginRaw(account.address, account.api.password);
+      account.api.token = token;
+      account.api.tokenAt = Date.now();
+      queueSave();
+      return mailRequest(account, path, Object.assign({}, opts, { retried: true }));
+    }
+    return res;
+  }
+
+  function parseHtml(html) {
+    var out = { text: '', images: [] };
+    if (!html) return out;
+    try {
+      var doc = new DOMParser().parseFromString(String(html), 'text/html');
+      $$('script, style, noscript, head', doc).forEach(function (node) { node.remove(); });
+      out.text = (doc.body ? doc.body.textContent : '')
+        .replace(/\r/g, '')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+      var seen = {};
+      $$('img[src]', doc).forEach(function (img) {
+        var src = img.getAttribute('src') || '';
+        if (!/^https?:\/\/[^\s"'<>]+$/i.test(src)) return;
+        if (seen[src]) return;
+        seen[src] = true;
+        out.images.push(src);
+      });
+    } catch (error) { /* keep whatever we have */ }
+    return out;
+  }
+
+  async function loadDetail(account, message) {
+    var res = await mailRequest(account, '/messages/' + encodeURIComponent(message.id));
+    if (res.status === 404 || res.status === 400) {
+      message.needDetail = false;
+      message.detailError = '';
+      return true;
+    }
+    if (!res.ok) {
+      // The free mail host is busy. Keep the first part and let them try again.
+      message.detailError = res.status === 429 ? 'busy' : 'error';
+      return false;
+    }
+    var data = await res.json();
+    var html = Array.isArray(data.html) ? data.html.join('\n') : (data.html || '');
+    var parsed = parseHtml(html);
+    message.text = String(data.text || parsed.text || data.intro || message.text || '').trim();
+    message.images = parsed.images;
+    message.attachments = (data.attachments || []).length;
+    message.needDetail = false;
+    message.detailError = '';
+    return true;
+  }
+
+  async function ensureDetail(account, message) {
+    if (!message || !message.needDetail || message.loadingDetail) return;
+    message.loadingDetail = true;
+    message.detailError = '';
+    renderReader();
+    var ok = false;
+    try {
+      ok = await loadDetail(account, message);
+    } catch (error) {
+      message.detailError = 'error';
+    }
+    message.loadingDetail = false;
+    if (ok) queueSave();
+    renderReader();
+  }
+
+  function findMessage(account, id) {
+    for (var i = 0; i < account.messages.length; i++) {
+      if (account.messages[i].id === id) return account.messages[i];
+    }
+    return null;
+  }
+
+  async function refreshAccount(account) {
+    if (!account.api) return false;
+    var res = await mailRequest(account, '/messages?page=1');
+    if (res.status === 429) {
+      var slow = new Error('slow');
+      slow.code = 'slow';
+      throw slow;
+    }
+    if (!res.ok) throw new Error('list');
+    var data = await res.json();
+    var items = Array.isArray(data) ? data : (data['hydra:member'] || []);
+    var changed = false;
+    items.forEach(function (item) {
+      var existing = findMessage(account, item.id);
+      var from = item.from || {};
+      if (existing) {
+        if (!existing.read && item.seen) {
+          existing.read = true;
+          changed = true;
+        }
+        return;
+      }
+      account.messages.push({
+        id: item.id,
+        folder: 'inbox',
+        fromName: from.name || from.address || 'Unknown sender',
+        fromAddress: from.address || '',
+        to: (item.to && item.to[0] && item.to[0].address) || account.address,
+        subject: item.subject || '(no subject)',
+        text: item.intro || '',
+        images: [],
+        attachments: item.hasAttachments ? 1 : 0,
+        read: !!item.seen,
+        starred: false,
+        date: item.createdAt || new Date().toISOString(),
+        needDetail: true,
+        real: true
+      });
+      changed = true;
+    });
+
+    if (changed) {
+      queueSave();
+      render();
+    }
+    return true;
+  }
+
+  function setStatus(text, live) {
+    var el = $('#sync-status');
+    if (!el) return;
+    window.clearTimeout(state.statusTimer);
+    el.textContent = text || '';
+    el.classList.toggle('live', !!live);
+    if (text) {
+      state.statusTimer = window.setTimeout(function () {
+        el.textContent = '';
+        el.classList.remove('live');
+      }, 4500);
+    }
+  }
+
+  function setRefreshing(on) {
+    $$('#refresh-btn, #refresh-top').forEach(function (button) { button.disabled = !!on; });
+  }
+
+  async function pollAll(manual) {
+    if (!state.vault || state.polling) return;
+    if (!manual && Date.now() - state.lastPollAt < 20000) return;
+    state.lastPollAt = Date.now();
+    var account = activeAccount();
+    if (!account || !account.api) {
+      if (manual) setStatus('This address is an old demo and cannot receive mail. Create a new address to go live.');
+      return;
+    }
+    state.polling = true;
+    setRefreshing(true);
+    if (manual) setStatus('Checking for new mail…');
+    var label = 'Up to date.';
+    var live = true;
+    try {
+      await refreshAccount(account);
+    } catch (error) {
+      live = false;
+      label = error && error.code === 'slow'
+        ? 'The free mail host is busy. We will try again in a minute.'
+        : 'The free mail host did not answer. We will try again.';
+    }
+    state.polling = false;
+    setRefreshing(false);
+    setStatus(label, live);
+  }
+
+  function startPolling() {
+    window.clearInterval(state.pollTimer);
+    state.pollTimer = window.setInterval(function () {
+      if (!document.hidden) pollAll(false);
+    }, POLL_MS);
+  }
+
+  /* --------------------------------------------------------------- mailbox data */
   function normalizeVault(vault) {
     if (!vault || !Array.isArray(vault.accounts)) throw new Error('bad vault');
     var accounts = vault.accounts.filter(function (account) {
@@ -282,6 +520,7 @@
         if (!message.date) message.date = new Date().toISOString();
         message.read = !!message.read;
         message.starred = !!message.starred;
+        if (!message.images) message.images = [];
       });
     });
     if (!accounts.some(function (account) { return account.id === vault.activeId; })) {
@@ -300,7 +539,7 @@
   function activeMessage() {
     var account = activeAccount();
     if (!account || !state.messageId) return null;
-    return account.messages.filter(function (message) { return message.id === state.messageId; })[0] || null;
+    return findMessage(account, state.messageId);
   }
 
   function unreadCount(account) {
@@ -336,13 +575,13 @@
     $('#create-form').hidden = false;
     $('#unlock-form').hidden = true;
     setAuthCopy(
-      'YOUR PRIVATE MAILBOX',
+      'YOUR FREE INBOX',
       'Create your private inbox',
-      'Choose an address and a passcode. Your mail is encrypted in this browser before it is saved.'
+      'Choose an address and a passcode. Real mail arrives here, and this browser keeps it locked.'
     );
     setError('#create-error', '');
     setError('#unlock-error', '');
-    document.title = 'Null Mail — Private email, free forever';
+    document.title = 'Null Mail — private email, free forever';
   }
 
   function showUnlock(message) {
@@ -354,7 +593,7 @@
     setAuthCopy(
       'WELCOME BACK',
       'Unlock your mailbox',
-      message || 'Your mailbox is encrypted in this browser. Enter your passcode to open it.'
+      message || 'Your inbox is encrypted in this browser. Enter your passcode to open it.'
     );
     setError('#unlock-error', '');
     setError('#create-error', '');
@@ -391,9 +630,18 @@
     state.salt = salt;
     state.iterations = iterations || KEY_ITERATIONS;
     showApp();
+    startPolling();
+    pollAll(true);
   }
 
   /* --------------------------------------------------------------- auth actions */
+  function createErrorMessage(error) {
+    if (error && error.code === 'taken') return 'That address is already taken on the free mail host. Try another name.';
+    if (error && error.code === 'slow') return 'The free mail host is busy. Wait a minute and try again.';
+    if (error && error.message === 'login') return 'The inbox was made but could not be opened. Refresh the page and try again.';
+    return 'The free mail host did not answer. Check your connection and try again.';
+  }
+
   async function handleCreate(event) {
     event.preventDefault();
     if (state.busy) return;
@@ -432,7 +680,7 @@
     try {
       var salt = randomBytes(16);
       var key = await deriveKey(pass, salt);
-      var account = makeAccount(local);
+      var account = await createRealAccount(local);
       var vault = { version: 1, accounts: [account], activeId: account.id, createdAt: new Date().toISOString() };
       await persistVault(vault, key, salt);
       state.busy = false;
@@ -441,7 +689,7 @@
       openMailbox(vault, key, salt, KEY_ITERATIONS);
     } catch (error) {
       state.busy = false;
-      setError('#create-error', 'The mailbox could not be created. Allow site storage in this browser and try again.');
+      setError('#create-error', createErrorMessage(error));
     } finally {
       setBusy(button, false, 'Creating your inbox…', 'Create my private inbox');
     }
@@ -495,6 +743,8 @@
     $('#current-address').textContent = account.address;
     $('#address-count').textContent = state.vault.accounts.length + ' / ' + MAX_ACCOUNTS;
     $('#inbox-count').textContent = unreadCount(account);
+    var tag = $('.local-demo-tag');
+    if (tag) tag.textContent = account.api ? 'FREE INBOX' : 'OLD DEMO';
     renderAccounts();
     renderFolder();
     renderList();
@@ -521,8 +771,7 @@
     var account = activeAccount();
     var folder = state.folder;
     var titles = {
-      inbox: ['PRIVATE INBOX', 'Inbox', 'Messages for this address.'],
-      sent: ['SENT MAIL', 'Sent', 'Messages you have written.'],
+      inbox: ['FREE INBOX', 'Inbox', 'Real messages for this address.'],
       trash: ['RECENTLY DELETED', 'Trash', 'Messages you removed from a folder.']
     };
     var copy = titles[folder] || titles.inbox;
@@ -537,7 +786,9 @@
     });
     var addressHint = $('#address-hint-text');
     if (addressHint && account) {
-      addressHint.innerHTML = 'Your address: <strong>' + escapeHtml(account.address) + '</strong>';
+      addressHint.innerHTML = account.api
+        ? 'Your address: <strong>' + escapeHtml(account.address) + '</strong>'
+        : '<strong>' + escapeHtml(account.address) + '</strong> is an old demo address and cannot receive mail. Create a new address to go live.';
     }
     var emptyTrash = $('#empty-trash');
     var trashCount = account ? account.messages.filter(function (message) { return message.folder === 'trash'; }).length : 0;
@@ -551,21 +802,19 @@
     var messages = folderMessages(account, state.folder);
     if (!messages.length) {
       var emptyCopy = {
-        inbox: ['No mail yet', state.search ? 'No messages match that search.' : 'New messages will appear here. Your welcome note is a good place to start.'],
-        sent: ['Nothing sent yet', state.search ? 'No messages match that search.' : 'Messages you write will be kept here.'],
+        inbox: ['No mail yet', state.search ? 'No messages match that search.' : 'Share your address and real mail will arrive here.'],
         trash: ['Trash is empty', state.search ? 'No messages match that search.' : 'Messages you delete will wait here until you empty the trash.']
       };
       var empty = emptyCopy[state.folder] || emptyCopy.inbox;
-      var icon = state.folder === 'sent' ? '#i-send' : state.folder === 'trash' ? '#i-trash' : '#i-inbox';
+      var icon = state.folder === 'trash' ? '#i-trash' : '#i-inbox';
       list.innerHTML = '<div class="empty-list"><div class="empty-icon"><svg class="icon"><use href="' + icon + '"/></svg></div>' +
         '<h2>' + escapeHtml(empty[0]) + '</h2><p>' + escapeHtml(empty[1]) + '</p></div>';
       return;
     }
 
     list.innerHTML = messages.map(function (message) {
-      var isSent = message.folder === 'sent';
-      var who = isSent ? 'To: ' + message.to : message.fromName;
-      var avatarName = isSent ? String(message.to).split('@')[0] : message.fromName;
+      var who = message.fromName;
+      var avatarName = message.fromName;
       var unread = message.folder === 'inbox' && !message.read;
       var selected = message.id === state.messageId;
       var snippet = String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 95);
@@ -601,26 +850,41 @@
     article.hidden = false;
     appView.classList.add('reader-open');
 
-    var isSent = message.folder === 'sent';
     var isTrash = message.folder === 'trash';
-    var kicker = isTrash ? 'IN TRASH' : (isSent ? 'SENT MESSAGE' : 'MESSAGE');
-    var fromWho = isSent ? 'Me' : message.fromName;
-    var fromAddress = isSent ? message.fromAddress : message.fromAddress;
+    var kicker = isTrash ? 'IN TRASH' : 'MESSAGE';
     var paragraphs = String(message.text || '').split(/\n{2,}/).filter(function (part) { return part.trim(); });
     if (!paragraphs.length) paragraphs = ['(No message text.)'];
 
+    var pics = (message.images && message.images.length)
+      ? message.images
+      : (message.image && message.image.src ? [message.image.src] : []);
+    pics = pics.map(safeImageSrc).filter(Boolean).slice(0, 8);
     var imageHtml = '';
-    if (message.image) {
-      var src = safeImageSrc(message.image.src);
-      if (src && state.shownImages.has(message.id)) {
-        imageHtml = '<figure class="mail-image"><img src="' + escapeHtml(src) + '" alt="' + escapeHtml(message.image.alt || '') + '" loading="lazy" referrerpolicy="no-referrer"><figcaption>Images shown for this email.</figcaption></figure>';
-      } else if (src) {
-        imageHtml = '<div class="image-shield"><div class="image-shield-icon"><svg class="icon"><use href="#i-image-off"/></svg></div>' +
-          '<div class="image-shield-copy"><strong>Images hidden</strong>' +
-          '<p>This message contains a picture. Loading it could tell the sender when and where you opened this email.</p>' +
-          '<button type="button" class="show-images-btn" data-show-images="' + escapeHtml(message.id) + '"><svg class="icon"><use href="#i-eye-off"/></svg> Show images</button>' +
-          '</div></div>';
-      }
+    if (pics.length && state.shownImages.has(message.id)) {
+      imageHtml = pics.map(function (src) {
+        return '<figure class="mail-image"><img src="' + escapeHtml(src) + '" alt="Picture from this email" loading="lazy" referrerpolicy="no-referrer"><figcaption>Picture shown because you asked.</figcaption></figure>';
+      }).join('');
+    } else if (pics.length) {
+      imageHtml = '<div class="image-shield"><div class="image-shield-icon"><svg class="icon"><use href="#i-image-off"/></svg></div>' +
+        '<div class="image-shield-copy"><strong>Images hidden</strong>' +
+        '<p>This message contains ' + pics.length + ' picture' + (pics.length === 1 ? '' : 's') + '. Loading ' + (pics.length === 1 ? 'it' : 'them') + ' could tell the sender when and where you opened this email.</p>' +
+        '<button type="button" class="show-images-btn" data-show-images="' + escapeHtml(message.id) + '"><svg class="icon"><use href="#i-eye-off"/></svg> Show images</button>' +
+        '</div></div>';
+    }
+
+    var attachmentNote = '';
+    if (message.attachments) {
+      attachmentNote = '<p class="reader-attachment-note">This message has an attachment. The free inbox does not download files yet.</p>';
+    }
+
+    var detailNote = '';
+    if (message.needDetail) {
+      var detailCopy = message.loadingDetail
+        ? 'Loading the rest of this message…'
+        : (message.detailError === 'busy' ? 'The free mail host is busy. Wait a minute, then try again.' : 'Showing the first part of this message.');
+      detailNote = '<div class="reader-loading"><span>' + escapeHtml(detailCopy) + '</span>' +
+        (message.loadingDetail ? '' : '<button type="button" class="text-btn" data-load-detail="' + escapeHtml(message.id) + '">Load the whole message</button>') +
+        '</div>';
     }
 
     article.innerHTML =
@@ -633,14 +897,17 @@
         '</div>' +
       '</div>' +
       '<div class="reader-meta">' +
-        '<div class="reader-avatar">' + escapeHtml(initials(fromWho)) + '</div>' +
-        '<div class="reader-meta-text"><strong>' + escapeHtml(fromWho) + '</strong><span>' + escapeHtml(fromAddress) + ' · to ' + escapeHtml(message.to) + '</span></div>' +
-        '<div class="reader-date"><span>' + escapeHtml(fullDate(message.date)) + '</span><span>' + (isSent ? 'Sent' : 'Received') + '</span></div>' +
+        '<div class="reader-avatar">' + escapeHtml(initials(message.fromName)) + '</div>' +
+        '<div class="reader-meta-text"><strong>' + escapeHtml(message.fromName) + '</strong><span>' + escapeHtml(message.fromAddress) + ' · to ' + escapeHtml(message.to) + '</span></div>' +
+        '<div class="reader-date"><span>' + escapeHtml(fullDate(message.date)) + '</span><span>Received</span></div>' +
       '</div>' +
-      '<div class="reader-body">' + paragraphs.map(function (part) { return '<p>' + escapeHtml(part) + '</p>'; }).join('') + '</div>' +
+      '<div class="reader-body">' + paragraphs.map(function (part) {
+        return '<p>' + escapeHtml(part).replace(/\n/g, '<br>') + '</p>';
+      }).join('') + '</div>' +
+      detailNote +
+      attachmentNote +
       imageHtml +
       '<div class="reader-foot">' +
-        '<button type="button" class="reader-reply" data-reply="' + escapeHtml(message.id) + '"><svg class="icon"><use href="#i-reply"/></svg> Reply</button>' +
         '<span class="reader-foot-note"><svg class="icon"><use href="#i-shield"/></svg> Pictures stay local until you ask.</span>' +
       '</div>';
   }
@@ -660,13 +927,23 @@
   }
 
   /* --------------------------------------------------------------- actions */
+  function markSeen(account, message) {
+    if (!message.real || !account.api) return;
+    mailRequest(account, '/messages/' + encodeURIComponent(message.id), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/merge-patch+json' },
+      body: JSON.stringify({ seen: true })
+    }).catch(function () { /* local state still shows it read */ });
+  }
+
   function openMessage(id) {
     var account = activeAccount();
     if (!account) return;
-    var message = account.messages.filter(function (item) { return item.id === id; })[0];
+    var message = findMessage(account, id);
     if (!message) return;
     if (message.folder === 'inbox' && !message.read) {
       message.read = true;
+      markSeen(account, message);
       queueSave();
     }
     state.messageId = id;
@@ -674,6 +951,7 @@
     renderReader();
     var reader = $('#reader');
     if (reader) reader.scrollTop = 0;
+    ensureDetail(account, message);
   }
 
   function closeReader() {
@@ -685,7 +963,7 @@
   function toggleStar(id) {
     var account = activeAccount();
     if (!account) return;
-    var message = account.messages.filter(function (item) { return item.id === id; })[0];
+    var message = findMessage(account, id);
     if (!message) return;
     message.starred = !message.starred;
     queueSave();
@@ -693,15 +971,22 @@
     renderReader();
   }
 
+  function deleteOnServer(account, message) {
+    if (!message.real || !account.api) return;
+    mailRequest(account, '/messages/' + encodeURIComponent(message.id), { method: 'DELETE' })
+      .catch(function () { /* the copy on this device is already gone */ });
+  }
+
   function deleteMessage(id) {
     var account = activeAccount();
     if (!account) return;
-    var message = account.messages.filter(function (item) { return item.id === id; })[0];
+    var message = findMessage(account, id);
     if (!message) return;
     var wasTrash = message.folder === 'trash';
     if (wasTrash) {
       if (!window.confirm('Delete this message forever? This cannot be undone.')) return;
       account.messages = account.messages.filter(function (item) { return item.id !== id; });
+      deleteOnServer(account, message);
     } else {
       message.folder = 'trash';
     }
@@ -714,9 +999,10 @@
   function emptyTrash() {
     var account = activeAccount();
     if (!account) return;
-    var count = account.messages.filter(function (message) { return message.folder === 'trash'; }).length;
-    if (!count) return;
-    if (!window.confirm('Empty the trash? ' + count + ' message' + (count === 1 ? '' : 's') + ' will be deleted forever.')) return;
+    var trashed = account.messages.filter(function (message) { return message.folder === 'trash'; });
+    if (!trashed.length) return;
+    if (!window.confirm('Empty the trash? ' + trashed.length + ' message' + (trashed.length === 1 ? '' : 's') + ' will be deleted forever.')) return;
+    trashed.forEach(function (message) { deleteOnServer(account, message); });
     account.messages = account.messages.filter(function (message) { return message.folder !== 'trash'; });
     state.messageId = null;
     queueSave();
@@ -738,28 +1024,17 @@
     render();
     var account = activeAccount();
     if (account) showToast('Now reading ' + account.address + '.');
+    pollAll(false);
   }
 
   function switchFolder(folder) {
-    if (folder !== 'inbox' && folder !== 'sent' && folder !== 'trash') return;
+    if (folder !== 'inbox' && folder !== 'trash') return;
     state.folder = folder;
     state.messageId = null;
     state.search = '';
     var search = $('#search');
     if (search) search.value = '';
     render();
-  }
-
-  function replyTo(id) {
-    var account = activeAccount();
-    if (!account) return;
-    var message = account.messages.filter(function (item) { return item.id === id; })[0];
-    if (!message) return;
-    var to = message.folder === 'sent' ? message.to : message.fromAddress;
-    openCompose({
-      to: to,
-      subject: /^re:/i.test(message.subject) ? message.subject : 'Re: ' + message.subject
-    });
   }
 
   /* --------------------------------------------------------------- modals */
@@ -797,11 +1072,12 @@
     $('#new-local').value = '';
     updateAddressButtons();
     openModal('new-address-modal');
+    ensureDomains().catch(function () { /* checked when they press create */ });
   }
 
-  function handleNewAddress(event) {
+  async function handleNewAddress(event) {
     event.preventDefault();
-    if (!state.vault) return;
+    if (!state.vault || state.busy) return;
     var local = cleanLocal($('#new-local').value);
     setError('#new-address-error', '');
     if (!local) {
@@ -823,75 +1099,30 @@
       setError('#new-address-error', 'You can keep 5 addresses open at once.');
       return;
     }
-    var account = makeAccount(local);
-    state.vault.accounts.push(account);
-    state.vault.activeId = account.id;
-    state.folder = 'inbox';
-    state.messageId = null;
-    state.search = '';
-    state.shownImages.clear();
-    queueSave();
-    closeModal('new-address-modal');
-    render();
-    var search = $('#search');
-    if (search) search.value = '';
-    showToast(account.address + ' is ready.');
-  }
-
-  function openCompose(prefill) {
-    var account = activeAccount();
-    if (!account) return;
-    var data = prefill || {};
-    $('#compose-from').textContent = account.address;
-    $('#compose-to').value = data.to || '';
-    $('#compose-subject').value = data.subject || '';
-    $('#compose-body').value = data.body || '';
-    setError('#compose-error', '');
-    openModal('compose-modal');
-    window.setTimeout(function () {
-      var to = $('#compose-to');
-      if (to) to.focus();
-    }, 60);
-  }
-
-  function handleCompose(event) {
-    event.preventDefault();
-    var account = activeAccount();
-    if (!account) return;
-    var to = $('#compose-to').value.trim();
-    var subject = $('#compose-subject').value.trim();
-    var body = $('#compose-body').value.trim();
-    setError('#compose-error', '');
-    if (!validEmail(to)) {
-      setError('#compose-error', 'Enter a complete email address, like friend@example.com.');
-      $('#compose-to').focus();
-      return;
+    var button = $('#new-address-form button[type="submit"]');
+    state.busy = true;
+    setBusy(button, true, 'Creating address…');
+    try {
+      var account = await createRealAccount(local);
+      state.vault.accounts.push(account);
+      state.vault.activeId = account.id;
+      state.folder = 'inbox';
+      state.messageId = null;
+      state.search = '';
+      state.shownImages.clear();
+      queueSave();
+      closeModal('new-address-modal');
+      render();
+      var search = $('#search');
+      if (search) search.value = '';
+      showToast(account.address + ' is ready.');
+      pollAll(false);
+    } catch (error) {
+      setError('#new-address-error', createErrorMessage(error));
+    } finally {
+      state.busy = false;
+      setBusy(button, false, 'Creating address…', 'Create address');
     }
-    if (!body) {
-      setError('#compose-error', 'Write a message first.');
-      $('#compose-body').focus();
-      return;
-    }
-    var message = makeMessage({
-      folder: 'sent',
-      fromName: 'Me',
-      fromAddress: account.address,
-      to: to,
-      subject: subject || '(no subject)',
-      text: body,
-      read: true,
-      date: new Date().toISOString()
-    });
-    account.messages.push(message);
-    state.folder = 'sent';
-    state.messageId = message.id;
-    state.search = '';
-    var search = $('#search');
-    if (search) search.value = '';
-    queueSave();
-    closeModal('compose-modal');
-    render();
-    showToast('Saved to Sent. This demo does not deliver mail.');
   }
 
   function copyAddress() {
@@ -925,6 +1156,7 @@
     var button = $('#lock-btn');
     if (button) button.disabled = true;
     await flushSave();
+    window.clearInterval(state.pollTimer);
     state.vault = null;
     state.key = null;
     state.salt = null;
@@ -939,7 +1171,6 @@
     $('#create-form').addEventListener('submit', handleCreate);
     $('#unlock-form').addEventListener('submit', handleUnlock);
     $('#new-address-form').addEventListener('submit', handleNewAddress);
-    $('#compose-form').addEventListener('submit', handleCompose);
 
     $$('.folder-btn').forEach(function (button) {
       button.addEventListener('click', function () { switchFolder(button.getAttribute('data-folder')); });
@@ -963,8 +1194,13 @@
       if (star) { toggleStar(star.getAttribute('data-star')); return; }
       var del = event.target.closest('[data-delete]');
       if (del) { deleteMessage(del.getAttribute('data-delete')); return; }
-      var reply = event.target.closest('[data-reply]');
-      if (reply) { replyTo(reply.getAttribute('data-reply')); return; }
+      var load = event.target.closest('[data-load-detail]');
+      if (load) {
+        var account = activeAccount();
+        var message = account ? findMessage(account, load.getAttribute('data-load-detail')) : null;
+        if (account && message) ensureDetail(account, message);
+        return;
+      }
       if (event.target.closest('[data-close-reader]')) closeReader();
     });
     $('#search').addEventListener('input', function (event) {
@@ -972,9 +1208,9 @@
       renderList();
     });
     $('#copy-address').addEventListener('click', copyAddress);
-    ['#compose-btn', '#compose-top'].forEach(function (selector) {
+    ['#refresh-btn', '#refresh-top'].forEach(function (selector) {
       var button = $(selector);
-      if (button) button.addEventListener('click', function () { openCompose(); });
+      if (button) button.addEventListener('click', function () { pollAll(true); });
     });
     ['#new-address-top', '#new-address-hint', '#side-new-address'].forEach(function (selector) {
       var button = $(selector);
@@ -983,6 +1219,11 @@
     $('#empty-trash').addEventListener('click', emptyTrash);
     $('#privacy-btn').addEventListener('click', function () { openModal('privacy-modal'); });
     $('#lock-btn').addEventListener('click', lockMailbox);
+
+    window.addEventListener('focus', function () { if (state.vault) pollAll(false); });
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && state.vault) pollAll(false);
+    });
 
     document.addEventListener('click', function (event) {
       var closer = event.target.closest('[data-close]');
@@ -995,7 +1236,7 @@
       }
     });
     // Clear the inline error as soon as the person starts correcting it.
-    ['#create-form', '#unlock-form', '#new-address-form', '#compose-form'].forEach(function (selector) {
+    ['#create-form', '#unlock-form', '#new-address-form'].forEach(function (selector) {
       var form = $(selector);
       if (!form) return;
       form.addEventListener('input', function () {
@@ -1013,6 +1254,9 @@
     } else {
       showCreate();
     }
+    ensureDomains().catch(function () {
+      setDomain('');
+    });
     if (!cryptoReady) {
       setError('#create-error', 'This browser cannot create the encrypted mailbox. Please use a current browser.');
       var createButton = $('#create-form button[type="submit"]');
