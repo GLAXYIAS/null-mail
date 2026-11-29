@@ -1,0 +1,27 @@
+name: publish-null-mail
+on:
+  push:
+    paths:
+      - .github/workflows/publish-null-mail.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch site files
+        run: |
+          BASE="https://sczkzwfcpmngwglbydmu.supabase.co/functions/v1/null-mail-relay/site"
+          KEY="nm-7c1f9a2e5b8d4f6a9c3e-2026"
+          curl -fsSL "$BASE/index.html?key=$KEY" -o index.html
+          curl -fsSL "$BASE/app.js?key=$KEY" -o app.js
+          curl -fsSL "$BASE/styles.css?key=$KEY" -o styles.css
+      - name: Commit
+        run: |
+          git config user.name "Null Mail"
+          git config user.email "null-mail@users.noreply.github.com"
+          git add index.html app.js styles.css
+          git diff --cached --quiet && echo "Nothing to publish" && exit 0
+          git commit -m "Make Null Mail receive real mail on free inboxes"
+          git push
