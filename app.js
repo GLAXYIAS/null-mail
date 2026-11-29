@@ -398,6 +398,36 @@
     renderReader();
   }
 
+  // Save the whole message, not just the first lines, so the locked copy in
+  // this browser stays complete after the free mail host's 7-day window.
+  async function saveBodies(account) {
+    var pending = account.messages.filter(function (message) {
+      return message.real && message.needDetail && !message.loadingDetail && !message.autoFailed && message.folder === 'inbox';
+    });
+    if (!pending.length) return;
+    var saved = 0;
+    for (var i = 0; i < pending.length && saved < 3; i++) {
+      var message = pending[i];
+      message.loadingDetail = true;
+      var ok = false;
+      try {
+        ok = await loadDetail(account, message);
+      } catch (error) {
+        message.detailError = 'error';
+      }
+      message.loadingDetail = false;
+      if (ok) {
+        saved++;
+        queueSave();
+      } else if (message.detailError === 'busy') {
+        break;
+      } else {
+        message.autoFailed = true;
+      }
+    }
+    if (saved) render();
+  }
+
   function findMessage(account, id) {
     for (var i = 0; i < account.messages.length; i++) {
       if (account.messages[i].id === id) return account.messages[i];
@@ -487,6 +517,7 @@
     var live = true;
     try {
       await refreshAccount(account);
+      await saveBodies(account);
     } catch (error) {
       live = false;
       label = error && error.code === 'slow'
