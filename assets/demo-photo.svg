@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc">
+  <title id="title">A quiet mountain lake at sunrise</title>
+  <desc id="desc">Layered teal mountains and pine trees reflected in a still lake under a warm sunrise.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d2633"/>
+      <stop offset="0.42" stop-color="#345d61"/>
+      <stop offset="0.7" stop-color="#9b8e76"/>
+      <stop offset="0.88" stop-color="#d9aa7f"/>
+      <stop offset="1" stop-color="#f3d5ae"/>
+    </linearGradient>
+    <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#31575a"/>
+      <stop offset="0.35" stop-color="#1a3b40"/>
+      <stop offset="1" stop-color="#091f28"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff2d3" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#ffd9a0" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffd9a0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="farMountain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4d6b6a"/>
+      <stop offset="1" stop-color="#244448"/>
+    </linearGradient>
+    <linearGradient id="nearMountain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#244448"/>
+      <stop offset="1" stop-color="#102b31"/>
+    </linearGradient>
+    <linearGradient id="snow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f2e8"/>
+      <stop offset="1" stop-color="#cddbd5"/>
+    </linearGradient>
+    <filter id="grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="2" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.13"/></feComponentTransfer>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#sky)"/>
+  <circle cx="792" cy="392" r="250" fill="url(#sunGlow)"/>
+  <circle cx="792" cy="392" r="54" fill="#ffe8bd" opacity="0.9"/>
+  <circle cx="792" cy="392" r="88" fill="none" stroke="#ffe1ab" stroke-opacity="0.16" stroke-width="1.5"/>
+
+  <path d="M0 585 148 400 256 507 386 318 522 519 664 385 804 545 926 408 1062 540 1200 420 1200 690 0 690Z" fill="url(#farMountain)" opacity="0.82"/>
+  <path d="M0 630 146 398 240 544 390 296 526 532 650 420 788 562 930 360 1072 518 1200 452 1200 720 0 720Z" fill="url(#nearMountain)"/>
+  <path d="M390 296 438 380 402 364 386 392 360 368 338 398 326 356Z" fill="url(#snow)" opacity="0.9"/>
+  <path d="M930 360 978 440 942 424 924 452 900 428 876 458 866 420Z" fill="url(#snow)" opacity="0.8"/>
+  <path d="M146 398 188 470 156 456 143 482 122 458 100 486 92 454Z" fill="url(#snow)" opacity="0.45"/>
+
+  <rect y="618" width="1200" height="282" fill="url(#lake)"/>
+  <path d="M0 618h1200v8H0z" fill="#f2c795" opacity="0.24"/>
+  <path d="M742 626h100M706 646h172M760 668h64M690 700h228M736 736h136M780 778h50" stroke="#f5cf9e" stroke-opacity="0.16" stroke-width="3" stroke-linecap="round"/>
+  <path d="M0 694c165-26 298-24 452 0s304 20 468-4 214-16 280-8v32c-106-9-198-6-296 10s-312 28-482 4-234-30-422-2Z" fill="#0f3037" opacity="0.5"/>
+  <path d="M0 770c188-30 344-18 506 6s326 12 476-10 158-18 218-12v54c-96-2-174 6-280 22s-310 30-472 6-272-32-448-6Z" fill="#081d25" opacity="0.45"/>
+
+  <g fill="#0a2228">
+    <path d="m110 620 38-118 38 118h-26l24 30H92l24-30Z"/>
+    <path d="m206 626 29-90 29 90h-20l19 24h-66l19-24Z"/>
+    <path d="m34 640 27-92 27 92H70l17 24H6l17-24Z"/>
+    <path d="m1000 622 34-108 34 108h-23l21 28h-92l21-28Z"/>
+    <path d="m1090 642 26-84 26 84h-17l17 22h-68l17-22Z"/>
+    <path d="m936 648 24-78 24 78h-16l16 20h-64l16-20Z"/>
+  </g>
+  <g fill="#102c31">
+    <rect x="104" y="636" width="7" height="66"/>
+    <rect x="203" y="648" width="5" height="52"/>
+    <rect x="32" y="654" width="5" height="54"/>
+    <rect x="1029" y="636" width="7" height="68"/>
+    <rect x="1088" y="654" width="5" height="50"/>
+    <rect x="934" y="660" width="5" height="44"/>
+  </g>
+
+  <rect width="1200" height="900" filter="url(#grain)" opacity="0.65"/>
+  <rect width="1200" height="900" fill="none" stroke="#06202a" stroke-width="18" opacity="0.16"/>
+</svg>

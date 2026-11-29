@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Null Mail — Private email, free forever</title>
+<meta name="description" content="Private email with no IP logs, no tracking and webmail encrypted to your own key. Free forever.">
+<meta name="theme-color" content="#0a111b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230a111b'/%3E%3Cpath d='M17 23h30v19a3 3 0 0 1-3 3H20a3 3 0 0 1-3-3V23Z' fill='none' stroke='%236ee7d8' stroke-width='3'/%3E%3Cpath d='m18 25 14 11 14-11' fill='none' stroke='%236ee7d8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<svg class="icon-sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 15v2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-image-off" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 5 16 14"/><path d="m6 17 4-4 2 2"/><circle cx="15.5" cy="9.5" r="1.5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v4M15 12v3"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 5h16l2 9v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5l2-9Z"/><path d="M2 14h6l2 3h4l2-3h6"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-9 18-2-8-7-3 18-7Z"/><path d="M21 3 10 13"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-compose" viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16v4Z"/><path d="m14 6 4 4"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3Z"/></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9 7 3 12l6 5"/><path d="M3 12h10a7 7 0 0 1 7 7v1"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.2A9.7 9.7 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3.1 3.7M6.2 6.8C4 8.3 3 12 3 12s4 6 9 6a9.3 9.3 0 0 0 4.1-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/></symbol>
+</svg>
+
+<div id="auth-view" class="auth-shell">
+  <div class="ambient" aria-hidden="true">
+    <div class="orb orb-a"></div>
+    <div class="orb orb-b"></div>
+    <div class="grid-lines"></div>
+  </div>
+
+  <header class="site-head">
+    <a class="brand" href="#top" aria-label="Null Mail home">
+      <span class="brand-mark"><svg class="icon"><use href="#i-mail"/></svg></span>
+      <span class="brand-name">null<span class="brand-dot">.</span>mail</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="#features">Why Null Mail</a>
+      <a href="#addresses">Addresses</a>
+      <span class="tiny-badge"><span class="live-dot"></span>No ads, ever</span>
+    </nav>
+  </header>
+
+  <main id="top" class="auth-grid">
+    <section class="hero" aria-labelledby="hero-title">
+      <span class="eyebrow">PRIVATE EMAIL · FREE FOREVER</span>
+      <h1 id="hero-title">Private email,<br><em>without the watching.</em></h1>
+      <p class="tagline">Private email with no IP logs, no tracking and webmail encrypted to your own key. Free forever.</p>
+      <ul class="hero-points">
+        <li><svg class="icon"><use href="#i-shield"/></svg><span><strong>No IP logs</strong><small>No analytics, no ad scripts, no third-party requests.</small></span></li>
+        <li><svg class="icon"><use href="#i-image-off"/></svg><span><strong>Images stay hidden</strong><small>Nothing loads until you choose to show it.</small></span></li>
+        <li><svg class="icon"><use href="#i-key"/></svg><span><strong>Locked with your key</strong><small>Your passcode makes the key. It never leaves this browser.</small></span></li>
+      </ul>
+      <div class="hero-foot">
+        <div class="mini-avatars" aria-hidden="true"><span>N</span><span>M</span><span>+</span></div>
+        <p>Five addresses. One quiet place.<br><span>A calmer inbox for people who value their privacy.</span></p>
+      </div>
+    </section>
+
+    <section class="auth-card" aria-labelledby="auth-title">
+      <div class="auth-card-glow" aria-hidden="true"></div>
+      <div class="auth-card-inner">
+        <div class="auth-mark"><svg class="icon"><use href="#i-lock"/></svg></div>
+        <span id="auth-kicker" class="eyebrow">YOUR PRIVATE MAILBOX</span>
+        <h2 id="auth-title">Create your private inbox</h2>
+        <p id="auth-sub" class="auth-sub">Choose an address and a passcode. Your mail is encrypted in this browser before it is saved.</p>
+
+        <form id="create-form" class="auth-form" novalidate>
+          <label class="field">
+            <span>Your first address</span>
+            <span class="address-field">
+              <input id="create-local" name="local" type="text" value="you" autocomplete="username" spellcheck="false" maxlength="24" aria-label="Your first address name">
+              <span class="address-suffix">@null.com</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>Create a passcode</span>
+            <input id="create-pass" name="pass" type="password" autocomplete="new-password" placeholder="At least 6 characters" aria-describedby="create-pass-note">
+          </label>
+          <label class="field">
+            <span>Confirm passcode</span>
+            <input id="create-pass2" name="pass2" type="password" autocomplete="new-password" placeholder="Type it again">
+          </label>
+          <p id="create-pass-note" class="fine">There is no recovery if you forget this passcode. It is the only key to this mailbox.</p>
+          <p id="create-error" class="form-error" role="alert"></p>
+          <button class="primary-btn" type="submit">
+            <span>Create my private inbox</span>
+            <svg class="icon"><use href="#i-arrow"/></svg>
+          </button>
+        </form>
+
+        <form id="unlock-form" class="auth-form" hidden novalidate>
+          <div id="unlock-address" class="unlock-address" hidden>
+            <span class="unlock-dot"></span>
+            <span>Your mailbox is locked on this device.</span>
+          </div>
+          <label class="field">
+            <span>Passcode</span>
+            <input id="unlock-pass" type="password" autocomplete="current-password" placeholder="Enter your passcode" aria-describedby="unlock-note">
+          </label>
+          <p id="unlock-note" class="fine">Your passcode never leaves this browser. It turns into the key that unlocks your mail.</p>
+          <p id="unlock-error" class="form-error" role="alert"></p>
+          <button class="primary-btn" type="submit">
+            <span>Unlock my mailbox</span>
+            <svg class="icon"><use href="#i-arrow"/></svg>
+          </button>
+          <p class="fine center">Forgot your passcode? It cannot be recovered.</p>
+        </form>
+
+        <div class="auth-card-foot">
+          <span><svg class="icon"><use href="#i-info"/></svg>Working demo · mail stays in this browser</span>
+          <span class="auth-foot-dot" aria-hidden="true"></span>
+          <span>No ads. No trackers.</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section id="features" class="features">
+    <div class="section-head">
+      <span class="eyebrow">PRIVACY, NOT PROMISES</span>
+      <h2>The quiet parts are the point.</h2>
+      <p>Most inboxes earn money by learning everything they can about you. Null Mail is built the other way around.</p>
+    </div>
+    <div class="feature-grid">
+      <article class="feature-card">
+        <div class="feature-icon"><svg class="icon"><use href="#i-shield"/></svg></div>
+        <h3>Nothing to log</h3>
+        <p>No analytics, no advertising pixels and no third-party requests. Your inbox is not a profile.</p>
+      </article>
+      <article class="feature-card">
+        <div class="feature-icon"><svg class="icon"><use href="#i-image-off"/></svg></div>
+        <h3>Images behind glass</h3>
+        <p>Every picture is blocked by default. A sender cannot tell when you opened a message unless you show the images yourself.</p>
+      </article>
+      <article class="feature-card">
+        <div class="feature-icon"><svg class="icon"><use href="#i-key"/></svg></div>
+        <h3>Your key, your mailbox</h3>
+        <p>Your passcode derives an encryption key in this browser. The mail is saved locked, not as readable text.</p>
+      </article>
+      <article class="feature-card">
+        <div class="feature-icon"><svg class="icon"><use href="#i-inbox"/></svg></div>
+        <h3>Five calm addresses</h3>
+        <p>Keep up to five addresses open at once and move between them without another login.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="addresses" class="addresses-band">
+    <div class="addresses-copy">
+      <span class="eyebrow">ONE PLACE, FIVE DOORS</span>
+      <h2>Five addresses.<br>One quiet place.</h2>
+      <p>Use a different address for work, side projects, sign-ups and the people closest to you. Switch with one click. Nothing follows you between them.</p>
+      <a class="text-link" href="#top">Create your first address <svg class="icon"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="address-demo" aria-hidden="true">
+      <div class="address-demo-top"><span class="demo-window-dots"><i></i><i></i><i></i></span><span>your addresses</span><span class="demo-count">3 / 5</span></div>
+      <div class="address-row active"><span class="address-avatar">y</span><span class="address-text"><strong>you@null.com</strong><small>Personal</small></span><span class="demo-unread">2</span></div>
+      <div class="address-row"><span class="address-avatar alt">w</span><span class="address-text"><strong>work@null.com</strong><small>Work</small></span><span class="demo-unread">1</span></div>
+      <div class="address-row"><span class="address-avatar alt2">s</span><span class="address-text"><strong>studio@null.com</strong><small>Side projects</small></span></div>
+      <button class="address-add" type="button" tabindex="-1"><svg class="icon"><use href="#i-plus"/></svg> Another address</button>
+    </div>
+  </section>
+
+  <footer class="site-foot">
+    <div class="foot-brand"><span class="brand-mark small"><svg class="icon"><use href="#i-mail"/></svg></span><span>null<span class="brand-dot">.</span>mail</span></div>
+    <p>Private email with no IP logs, no tracking and webmail encrypted to your own key. Free forever.</p>
+    <span class="foot-demo">Working demo · no mail leaves this browser</span>
+  </footer>
+</div>
+
+<div id="app-view" class="app-shell" hidden>
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <a class="brand" href="#" aria-label="Null Mail">
+        <span class="brand-mark small"><svg class="icon"><use href="#i-mail"/></svg></span>
+        <span class="brand-name">null<span class="brand-dot">.</span>mail</span>
+      </a>
+      <span class="side-badge">PRIVATE</span>
+    </div>
+    <button id="compose-btn" class="compose-btn" type="button">
+      <svg class="icon"><use href="#i-compose"/></svg><span>New message</span>
+    </button>
+    <nav class="folder-nav" aria-label="Folders">
+      <button type="button" class="folder-btn active" data-folder="inbox">
+        <svg class="icon"><use href="#i-inbox"/></svg><span>Inbox</span><span class="folder-count" id="inbox-count">0</span>
+      </button>
+      <button type="button" class="folder-btn" data-folder="sent">
+        <svg class="icon"><use href="#i-send"/></svg><span>Sent</span>
+      </button>
+      <button type="button" class="folder-btn" data-folder="trash">
+        <svg class="icon"><use href="#i-trash"/></svg><span>Trash</span>
+      </button>
+    </nav>
+    <div class="side-accounts">
+      <div class="side-label"><span>Your addresses</span><span id="address-count">1 / 5</span></div>
+      <div id="account-list" class="account-list"></div>
+      <button id="side-new-address" class="side-add" type="button"><svg class="icon"><use href="#i-plus"/></svg> Create another address</button>
+    </div>
+    <div class="side-foot">
+      <div class="privacy-line"><span class="live-dot"></span> No ads. No trackers.</div>
+      <div class="side-foot-buttons">
+        <button id="privacy-btn" class="text-btn" type="button">Privacy</button>
+        <button id="lock-btn" class="text-btn" type="button"><svg class="icon"><use href="#i-lock"/></svg> Lock</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="mail-main">
+    <header class="mail-topbar">
+      <div class="current-address-wrap">
+        <span class="current-dot" aria-hidden="true"></span>
+        <div class="current-address-text">
+          <span class="current-label">Signed in as <span class="local-demo-tag">LOCAL DEMO</span></span>
+          <strong id="current-address">you@null.com</strong>
+        </div>
+        <button id="copy-address" class="icon-btn copy-btn" type="button" title="Copy address" aria-label="Copy address"><svg class="icon"><use href="#i-copy"/></svg></button>
+      </div>
+      <div class="topbar-actions">
+        <button id="new-address-top" class="mint-btn" type="button"><svg class="icon"><use href="#i-plus"/></svg><span>New address</span></button>
+        <button id="compose-top" class="outline-btn" type="button"><svg class="icon"><use href="#i-compose"/></svg><span>Compose</span></button>
+      </div>
+    </header>
+
+    <div class="mail-body">
+      <section class="list-panel" aria-labelledby="folder-title">
+        <div class="list-head">
+          <div>
+            <div class="folder-kicker" id="folder-kicker">PRIVATE INBOX</div>
+            <h1 id="folder-title">Inbox</h1>
+            <p id="folder-sub">Messages for this address.</p>
+          </div>
+          <div class="list-tools">
+            <label class="search-field">
+              <svg class="icon"><use href="#i-search"/></svg>
+              <input id="search" type="search" placeholder="Search mail" aria-label="Search mail" autocomplete="off">
+            </label>
+            <button id="empty-trash" class="text-btn danger" type="button" hidden>Empty trash</button>
+          </div>
+        </div>
+        <div class="address-hint">
+          <span class="address-hint-dot"></span>
+          <span id="address-hint-text">Your address: <strong>you@null.com</strong></span>
+          <button id="new-address-hint" class="hint-add" type="button"><svg class="icon"><use href="#i-plus"/></svg> Create more</button>
+        </div>
+        <div id="message-list" class="message-list" role="list" aria-label="Messages"></div>
+      </section>
+
+      <section id="reader" class="reader-panel" aria-label="Message reader">
+        <div id="reader-empty" class="reader-empty">
+          <div class="reader-empty-art"><svg class="icon"><use href="#i-mail"/></svg><span class="shield-float"><svg class="icon"><use href="#i-image-off"/></svg></span></div>
+          <h2>A quieter way to read.</h2>
+          <p>Select a message to open it. Pictures stay hidden until you ask for them, so senders cannot see when you read.</p>
+          <div class="reader-empty-points"><span><svg class="icon"><use href="#i-check"/></svg> No tracking pixels</span><span><svg class="icon"><use href="#i-check"/></svg> No read receipts</span></div>
+        </div>
+        <article id="reader-article" class="reader-article" hidden></article>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div id="new-address-modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close="new-address-modal"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="new-address-title">
+    <button class="modal-x" type="button" data-close="new-address-modal" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+    <div class="modal-icon"><svg class="icon"><use href="#i-plus"/></svg></div>
+    <span class="eyebrow">ADD AN ADDRESS</span>
+    <h2 id="new-address-title">Another quiet inbox.</h2>
+    <p class="modal-sub">You can keep up to five addresses open at once. This one gets its own inbox, sent mail and welcome note.</p>
+    <form id="new-address-form" novalidate>
+      <label class="field">
+        <span>New address</span>
+        <span class="address-field">
+          <input id="new-local" type="text" placeholder="work" autocomplete="off" spellcheck="false" maxlength="24" aria-label="New address name">
+          <span class="address-suffix">@null.com</span>
+        </span>
+      </label>
+      <p id="new-address-error" class="form-error" role="alert"></p>
+      <button class="primary-btn" type="submit"><span>Create address</span><svg class="icon"><use href="#i-arrow"/></svg></button>
+      <p class="fine center" id="new-address-left">1 of 5 addresses used.</p>
+    </form>
+  </div>
+</div>
+
+<div id="compose-modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close="compose-modal"></div>
+  <div class="modal-card compose-card" role="dialog" aria-modal="true" aria-labelledby="compose-title">
+    <button class="modal-x" type="button" data-close="compose-modal" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+    <div class="compose-head"><span class="compose-dot"></span><div><span class="eyebrow">NEW MESSAGE</span><h2 id="compose-title">Say it quietly.</h2></div></div>
+    <p class="compose-from">From <strong id="compose-from">you@null.com</strong></p>
+    <form id="compose-form" novalidate>
+      <label class="field"><span>To</span><input id="compose-to" type="text" inputmode="email" placeholder="friend@example.com" autocomplete="off"></label>
+      <label class="field"><span>Subject</span><input id="compose-subject" type="text" placeholder="A quiet hello" autocomplete="off"></label>
+      <label class="field"><span>Message</span><textarea id="compose-body" rows="6" placeholder="Write something worth keeping."></textarea></label>
+      <p id="compose-error" class="form-error" role="alert"></p>
+      <div class="compose-foot">
+        <button class="primary-btn" type="submit"><span>Send message</span><svg class="icon"><use href="#i-send"/></svg></button>
+        <span class="demo-fine">Local demo: this is saved to Sent, not delivered.</span>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="privacy-modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close="privacy-modal"></div>
+  <div class="modal-card privacy-card" role="dialog" aria-modal="true" aria-labelledby="privacy-title">
+    <button class="modal-x" type="button" data-close="privacy-modal" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+    <div class="modal-icon"><svg class="icon"><use href="#i-shield"/></svg></div>
+    <span class="eyebrow">PRIVACY</span>
+    <h2 id="privacy-title">Private by default.</h2>
+    <p class="modal-sub">Private email with no IP logs, no tracking and webmail encrypted to your own key. Free forever.</p>
+    <ul class="privacy-list">
+      <li><svg class="icon"><use href="#i-check"/></svg><span><strong>No ads, no analytics.</strong> There are no advertising scripts, pixels or third-party requests in Null Mail.</span></li>
+      <li><svg class="icon"><use href="#i-check"/></svg><span><strong>Images are blocked.</strong> Pictures do not load until you choose to show them for a message.</span></li>
+      <li><svg class="icon"><use href="#i-check"/></svg><span><strong>Encrypted on this device.</strong> Your mailbox is saved with a key derived from your passcode, not as readable mail.</span></li>
+      <li><svg class="icon"><use href="#i-info"/></svg><span><strong>This is a local demo.</strong> Mail stays in this browser. Real delivery from an @null.com address needs the null.com domain and a mail server.</span></li>
+    </ul>
+    <button class="outline-btn full" type="button" data-close="privacy-modal">Back to my inbox</button>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+</body>
+</html>
