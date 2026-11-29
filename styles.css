@@ -1438,6 +1438,17 @@ a { color: inherit; }
 }
 
 /* ---------------------------------------------------------------- live inbox */
+.storage-note {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border: 1px solid rgba(244, 204, 146, 0.35);
+  border-radius: 10px;
+  background: rgba(244, 204, 146, 0.08);
+  color: var(--amber);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .sync-status { color: var(--faint); font-size: 10px; line-height: 1.4; letter-spacing: 0.02em; }
 .sync-status.live { color: var(--mint); }
 .reader-attachment-note { margin: 16px 0 0; color: var(--amber); font-size: 11px; line-height: 1.5; }

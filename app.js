@@ -192,7 +192,61 @@
     return JSON.parse(dec.decode(new Uint8Array(plain)));
   }
 
-  function readRecord() {
+  /* The locked mailbox lives in the browser's larger store (IndexedDB) instead
+     of the small one (about 5 MB). A mailbox saved by an older version is moved
+     over on the first visit, so no mail is lost. */
+  var DB_NAME = 'nullmail';
+  var DB_STORE = 'vault';
+  var DB_KEY = 'mailbox';
+  var dbPromise = null;
+
+  function openDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('no-idb')); return; }
+      var request = window.indexedDB.open(DB_NAME, 1);
+      request.onupgradeneeded = function () {
+        var database = request.result;
+        if (!database.objectStoreNames.contains(DB_STORE)) database.createObjectStore(DB_STORE);
+      };
+      request.onsuccess = function () { resolve(request.result); };
+      request.onerror = function () { reject(request.error || new Error('idb')); };
+    });
+  }
+
+  function db() {
+    if (!dbPromise) {
+      dbPromise = openDb().catch(function (error) {
+        dbPromise = null;
+        throw error;
+      });
+    }
+    return dbPromise;
+  }
+
+  function readDb() {
+    return db().then(function (database) {
+      return new Promise(function (resolve, reject) {
+        var tx = database.transaction(DB_STORE, 'readonly');
+        var request = tx.objectStore(DB_STORE).get(DB_KEY);
+        request.onsuccess = function () { resolve(request.result || null); };
+        request.onerror = function () { reject(request.error || new Error('idb-read')); };
+      });
+    });
+  }
+
+  function writeDb(record) {
+    return db().then(function (database) {
+      return new Promise(function (resolve, reject) {
+        var tx = database.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(record, DB_KEY);
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { reject(tx.error || new Error('idb-write')); };
+        tx.onabort = function () { reject(tx.error || new Error('idb-abort')); };
+      });
+    });
+  }
+
+  function readLegacyRecord() {
     try {
       var raw = window.localStorage.getItem(VAULT_KEY);
       if (!raw) return null;
@@ -204,10 +258,72 @@
     }
   }
 
+  async function readRecord() {
+    var record = null;
+    try {
+      record = await readDb();
+    } catch (error) {
+      record = null;
+    }
+    if (!record) {
+      var legacy = readLegacyRecord();
+      if (legacy) {
+        try {
+          await writeDb(legacy);
+          try { window.localStorage.removeItem(VAULT_KEY); } catch (error) { /* keep a copy */ }
+          record = legacy;
+        } catch (error) {
+          return legacy;
+        }
+      }
+    }
+    return record;
+  }
+
   async function persistVault(vault, key, salt, iterations) {
     var record = await encryptVault(vault, key, salt, iterations);
-    window.localStorage.setItem(VAULT_KEY, JSON.stringify(record));
+    try {
+      await writeDb(record);
+      try { window.localStorage.removeItem(VAULT_KEY); } catch (error) { /* nothing */ }
+    } catch (error) {
+      // Very old browser: save in the small store rather than lose the mail.
+      window.localStorage.setItem(VAULT_KEY, JSON.stringify(record));
+    }
+    checkStorageSpace();
     return record;
+  }
+
+  function showStorageNote(text) {
+    var el = $('#storage-note');
+    if (!el) return;
+    if (text) {
+      el.textContent = text;
+      el.hidden = false;
+    } else {
+      el.hidden = true;
+      el.textContent = '';
+    }
+  }
+
+  function checkStorageSpace() {
+    if (!navigator.storage || typeof navigator.storage.estimate !== 'function') return;
+    navigator.storage.estimate().then(function (info) {
+      if (!info || !info.quota || !info.usage) return;
+      var share = info.usage / info.quota;
+      if (share >= 0.85) {
+        showStorageNote('This browser is almost full, so new mail may stop saving. Delete messages you do not need.');
+      } else if (share >= 0.7) {
+        showStorageNote('This browser is filling up. Delete messages you do not need so new mail keeps saving.');
+      } else {
+        showStorageNote('');
+      }
+    }).catch(function () { /* the browser cannot tell us; stay quiet */ });
+  }
+
+  function keepStorage() {
+    if (navigator.storage && typeof navigator.storage.persist === 'function') {
+      navigator.storage.persist().catch(function () { /* not a problem */ });
+    }
   }
 
   function queueSave() {
@@ -661,6 +777,8 @@
     state.salt = salt;
     state.iterations = iterations || KEY_ITERATIONS;
     showApp();
+    keepStorage();
+    checkStorageSpace();
     startPolling();
     pollAll(true);
   }
@@ -735,7 +853,7 @@
       setError('#unlock-error', 'This browser cannot unlock the encrypted mailbox. Please use a current browser.');
       return;
     }
-    var record = readRecord();
+    var record = await readRecord();
     if (!record) {
       showCreate();
       setError('#create-error', 'No mailbox was found in this browser. Create a new one below.');
@@ -1277,9 +1395,14 @@
     });
   }
 
-  function init() {
+  async function init() {
     bind();
-    var record = readRecord();
+    var record = null;
+    try {
+      record = await readRecord();
+    } catch (error) {
+      record = readLegacyRecord();
+    }
     if (record) {
       showUnlock();
     } else {
