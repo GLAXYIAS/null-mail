@@ -1,12 +1,23 @@
 /* Null Mail — a free private inbox that lives in this browser.
-   Real mail arrives through the free Mail.tm API. The mailbox login and the
-   downloaded messages are saved with AES-GCM, keyed from the user's passcode.
-   There is no server of our own and no ad code. */
+   New addresses receive mail through the free DuckMail API; addresses made
+   earlier stay on Mail.tm. The mailbox login and the downloaded messages are
+   saved with AES-GCM, keyed from the user's passcode. There is no server of
+   our own and no ad code. */
 (function () {
   'use strict';
 
   var VAULT_KEY = 'nullmail.vault.v1';
   var MAIL_API = 'https://sczkzwfcpmngwglbydmu.supabase.co/functions/v1/null-mail-relay';
+  var MAIL_PROVIDERS = { duck: '/duck', tm: '' };
+  function providerBase(provider) { return MAIL_API + (MAIL_PROVIDERS[provider] === '/duck' ? '/duck' : ''); }
+  function accountProvider(account) { return account && account.api && account.api.provider === 'duck' ? 'duck' : 'tm'; }
+  function pickDomain(list) {
+    if (!list || !list.length) return null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].domain === 'duckmail.sbs') return list[i];
+    }
+    return list[0];
+  }
   var MAX_ACCOUNTS = 5;
   var KEY_ITERATIONS = 180000;
   var POLL_MS = 60000;
@@ -365,7 +376,7 @@
 
   async function ensureDomains() {
     if (state.domains && state.domains.length) return state.domains;
-    var res = await fetch(MAIL_API + '/domains', { headers: { Accept: 'application/json' } });
+    var res = await fetch(providerBase('duck') + '/domains', { headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error('domains');
     var data = await res.json();
     var raw = Array.isArray(data) ? data : (data['hydra:member'] || []);
@@ -374,7 +385,7 @@
     }).map(function (item) { return { id: item.id, domain: item.domain }; });
     if (!list.length) throw new Error('domains');
     state.domains = list;
-    setDomain(list[0].domain);
+    setDomain(pickDomain(list).domain);
     return list;
   }
 
@@ -386,8 +397,8 @@
     return out;
   }
 
-  async function loginRaw(address, password) {
-    var res = await fetch(MAIL_API + '/token', {
+  async function loginRaw(address, password, provider) {
+    var res = await fetch(providerBase(provider) + '/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ address: address, password: password })
@@ -399,14 +410,15 @@
   }
 
   async function createRealAccount(local) {
+    var provider = 'duck';
     var domains = await ensureDomains();
-    var domain = domains[0].domain;
+    var domain = pickDomain(domains).domain;
     var address = local + '@' + domain;
     var password = makePassword();
-    var res = await fetch(MAIL_API + '/accounts', {
+    var res = await fetch(providerBase(provider) + '/accounts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ address: address, password: password })
+      body: JSON.stringify({ address: address, password: password, expiresIn: -1 })
     });
     if (res.status === 422) {
       var taken = new Error('taken');
@@ -419,13 +431,13 @@
       throw slow;
     }
     if (!res.ok) throw new Error('create');
-    var token = await loginRaw(address, password);
+    var token = await loginRaw(address, password, provider);
     return {
       id: uid(),
       localPart: local,
       address: address,
       createdAt: new Date().toISOString(),
-      api: { password: password, token: token, tokenAt: Date.now(), domain: domain },
+      api: { password: password, token: token, tokenAt: Date.now(), domain: domain, provider: provider },
       messages: []
     };
   }
@@ -436,14 +448,15 @@
     if (opts.headers) {
       Object.keys(opts.headers).forEach(function (key) { headers[key] = opts.headers[key]; });
     }
+    var provider = accountProvider(account);
     if (account.api && account.api.token) headers.Authorization = 'Bearer ' + account.api.token;
-    var res = await fetch(MAIL_API + path, {
+    var res = await fetch(providerBase(provider) + path, {
       method: opts.method || 'GET',
       headers: headers,
       body: opts.body
     });
     if (res.status === 401 && !opts.retried && account.api && account.api.password) {
-      var token = await loginRaw(account.address, account.api.password);
+      var token = await loginRaw(account.address, account.api.password, provider);
       account.api.token = token;
       account.api.tokenAt = Date.now();
       queueSave();
@@ -515,7 +528,7 @@
   }
 
   // Save the whole message, not just the first lines, so the locked copy in
-  // this browser stays complete after the free mail host's 7-day window.
+  // this browser stays complete after the free mail host's short window.
   async function saveBodies(account) {
     var pending = account.messages.filter(function (message) {
       return message.real && message.needDetail && !message.loadingDetail && !message.autoFailed && message.folder === 'inbox';
